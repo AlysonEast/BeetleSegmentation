@@ -25,6 +25,9 @@ REPLACE_CSV="${REPLACE_CSV:-./replace.csv}"             # species to re-pick
 DEST="${DEST:-./one_image_per_species_round2}"
 MANIFEST="${MANIFEST:-$DEST/round2_manifest.csv}"
 DRY_RUN="${DRY_RUN:-0}"
+MAX_DEPTH="${MAX_DEPTH:-6}"                             # how deep to look under NEW_SRC
+# Images to ignore (case-insensitive glob on the file name), e.g. scale bars
+EXCLUDE="${EXCLUDE:-*scalebar*}"
 
 # Species name from a file or folder name: text before the first "-",
 # with any stray whitespace removed.
@@ -57,9 +60,10 @@ done < "$REPLACE_CSV"
 echo "Species to replace (${#replace[@]}): ${!replace[*]}"
 
 # ---- 2. Index the new source: first image per species (sorted, like round 1) --
-# Works whether NEW_SRC holds one folder per tray (SRC/<Species-...>/<img>.png,
-# the round 1 layout) or the images directly (SRC/<Species-...>.png).
-# Species comes from the top-level entry under NEW_SRC.
+# Works for any folder depth under NEW_SRC. The species comes from the nearest
+# name in the path that contains a "-": the file name itself if it has one
+# (e.g. Abaris_splendidula-Ctray-..._1.png), otherwise its folder, and so on up.
+# Files matching EXCLUDE (scale bars by default) are skipped.
 declare -A new_first        # species -> first image path
 declare -A new_alt          # species -> first image NOT matching the old annotated image
 declare -A old_stem_of      # species -> old file name without "_N.png", for replaced species
@@ -68,22 +72,41 @@ for sp in "${!replace_old[@]}"; do
     old_stem_of[$sp]="${s%_*}"
 done
 
+n_files=0
+shopt -s nocasematch
 while IFS= read -r rel; do
-    top="${rel%%/*}"
-    sp=$(species_of "$top")
+    b="${rel##*/}"
+    # shellcheck disable=SC2053
+    [[ "$b" == $EXCLUDE ]] && continue
+    # Nearest path component containing "-"
+    named=""
+    path="$rel"
+    while [[ -n "$path" ]]; do
+        comp="${path##*/}"
+        if [[ "$comp" == *-* ]]; then named="$comp"; break; fi
+        [[ "$path" == */* ]] && path="${path%/*}" || path=""
+    done
+    [[ -z "$named" ]] && continue
+    sp=$(species_of "$named")
     [[ -z "$sp" ]] && continue
+    n_files=$((n_files+1))
     [[ -z "${new_first[$sp]:-}" ]] && new_first[$sp]="$NEW_SRC/$rel"
     # For replaced species, prefer an image from a different tray/vial than the
     # one already annotated (file names may have changed, so this is best-effort).
     if [[ -n "${replace[$sp]:-}" && -z "${new_alt[$sp]:-}" ]]; then
-        b=$(basename "$rel")
         stem="${old_stem_of[$sp]}"
-        if [[ "$b" != "$stem"* && "$top" != "$stem"* ]]; then
+        if [[ "$rel" != *"$stem"* ]]; then
             new_alt[$sp]="$NEW_SRC/$rel"
         fi
     fi
-done < <(find "$NEW_SRC" -mindepth 1 -maxdepth 2 -type f -name "*.png" -printf '%P\n' | LC_ALL=C sort)
+done < <(find -L "$NEW_SRC" -mindepth 1 -maxdepth "$MAX_DEPTH" -type f -iname "*.png" -printf '%P\n' | LC_ALL=C sort)
+shopt -u nocasematch
+echo "Images scanned in new source: $n_files"
 echo "Species found in new source: ${#new_first[@]}"
+if [[ ${#new_first[@]} -eq 0 ]]; then
+    echo "ERROR: no species found under $NEW_SRC; check the folder layout" >&2
+    exit 1
+fi
 
 # ---- 3. Build the round 2 folder ---------------------------------------------
 [[ "$DRY_RUN" == 1 ]] || mkdir -p "$DEST"
@@ -93,7 +116,7 @@ copy() {  # copy <src> <species> <status>
     if [[ "$DRY_RUN" == 1 ]]; then
         echo "[dry run] $3: $(basename "$1")"
     else
-        cp -p "$1" "$DEST/"
+        cp "$1" "$DEST/"
         echo "$3: $(basename "$1")"
     fi
     rows+=("$2,$3,$(basename "$1"),$1")
