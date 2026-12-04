@@ -1,11 +1,11 @@
 #!/bin/bash
 #
-# Build one_image_per_species_round2:
-#   1. Keep every image already used for annotation (from ./one_image_per_species),
-#      EXCEPT species listed in replace.csv.
-#   2. For replaced species and species missing from the old set, pick one image
-#      from the new finalized source.
-#   3. Write a manifest CSV recording where every image came from.
+# Build one_image_per_species_round2 as an ADD-ON set only:
+#   - Species already in ./one_image_per_species (round 1) are skipped and NOT
+#     copied, EXCEPT species listed in replace.csv.
+#   - Species in replace.csv, and species missing from round 1, get one image
+#     from the new finalized source.
+#   - A manifest CSV records where every add-on image came from.
 #
 # Species = everything before the first "-" in the folder/file name
 # (e.g. "Cicindela_sexguttata-Ctray-...-and-Cicindela_sexguttata-..." -> "Cicindela_sexguttata").
@@ -102,17 +102,14 @@ copy() {  # copy <src> <species> <status>
 
 n_kept=0; n_repl=0; n_new=0; n_missing=0
 
-# 3a. Keep already-annotated images, unless the species is on replace.csv
+# 3a. Mark round 1 species as done (not copied), unless the species is on replace.csv
 while IFS= read -r f; do
     sp=$(species_of "$f")
     if [[ -n "${replace[$sp]:-}" ]]; then
         continue
     fi
-    if [[ -n "${done_sp[$sp]:-}" ]]; then
-        echo "WARNING: old set has more than one image for $sp; keeping only the first" >&2
-        continue
-    fi
-    copy "$f" "$sp" kept
+    [[ -n "${done_sp[$sp]:-}" ]] && continue
+    done_sp[$sp]=1
     n_kept=$((n_kept+1))
 done < <(find "$OLD_SET" -maxdepth 1 -type f -name "*.png" | LC_ALL=C sort)
 
@@ -144,9 +141,9 @@ if [[ "$DRY_RUN" != 1 ]]; then
 fi
 
 echo
-echo "Kept from round 1:      $n_kept"
+echo "Round 1 species skipped: $n_kept (not copied)"
 echo "Replaced (replace.csv): $n_repl"
 echo "New species added:      $n_new"
 echo "Replace not found:      $n_missing"
-echo "Total species:          $((n_kept+n_repl+n_new))"
+echo "Add-on images:          $((n_repl+n_new))"
 [[ "$DRY_RUN" == 1 ]] && echo "(dry run: nothing copied)" || { echo "Images copied to: $DEST"; echo "Manifest: $MANIFEST"; }
