@@ -19,7 +19,7 @@
 set -euo pipefail
 
 # ---- Settings (override with environment variables) -------------------------
-NEW_SRC="${NEW_SRC:-/fs/ess/PAS2136/CarabidImaging/Output-Finalized/Cropped/cropped-birefnet-v2}"
+NEW_SRC="${NEW_SRC:-/fs/ess/PAS2136/CarabidImaging/Output-Finalized/Cropped/cropped}"
 OLD_SET="${OLD_SET:-./one_image_per_species}"          # images already annotated
 REPLACE_CSV="${REPLACE_CSV:-./replace.csv}"             # species to re-pick
 DEST="${DEST:-./one_image_per_species_round2}"
